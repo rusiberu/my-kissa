@@ -2,7 +2,11 @@
 function load(key, def) {
   try { return JSON.parse(localStorage.getItem(key)) ?? def; } catch { return def; }
 }
-function save(key, val) { localStorage.setItem(key, JSON.stringify(val)); }
+// 容量いっぱい・プライベートモードだと保存に失敗する。黙って消えないよう、知らせて false を返す
+function save(key, val) {
+  try { localStorage.setItem(key, JSON.stringify(val)); return true; }
+  catch { alert("保存できませんでした。スマホの空き容量などを確かめてください。"); return false; }
+}
 
 let customRecipes = load("mk_custom", []); // 自作レシピ
 let records = load("mk_records", []);      // 淹れた記録
@@ -157,7 +161,8 @@ setInterval(() => { if (!$("#view-list").classList.contains("hidden")) renderLon
 function finishLong(key) {
   // ここでは抽出中リストから消さない（「あとで」で戻っても残るように）。消すのは saveRecord のとき
   const b = longBrews.find((x) => x.key === key);
-  openRecord({ recipeId: b.recipeId, name: b.name, beans: b.beans, water: b.water, longKey: key });
+  // 記録の日時は「完成した時刻」（早めに記録するときは今の時刻）。夜に仕込んで翌日に記録しても日付がずれない
+  openRecord({ recipeId: b.recipeId, name: b.name, beans: b.beans, water: b.water, longKey: key, date: Math.min(b.endAt, Date.now()) });
 }
 function cancelLong(key) {
   if (!confirm("この抽出を取り消しますか？")) return;
@@ -525,8 +530,8 @@ function setDraft(key, n) {
 function saveRecord() {
   readDraftInputs();
   const { longKey, ...rec } = draft;
-  records.unshift({ ...rec, id: Date.now(), date: Date.now() });
-  save("mk_records", records);
+  records.unshift({ ...rec, id: Date.now(), date: rec.date ?? Date.now() });
+  if (!save("mk_records", records)) { records.shift(); return; } // 失敗したら入れた記録を戻し、画面はこのまま（二重に入らない）
   if (longKey) { // 氷出し・水出しは、記録できたら抽出中リストから外す
     longBrews = longBrews.filter((x) => x.key !== longKey);
     save("mk_long", longBrews);
