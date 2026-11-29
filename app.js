@@ -365,7 +365,8 @@ function renderBrewPrep() {
 
 function startLong() {
   const { r, s } = brew;
-  const hours = Number($("#long-hours").value) || r.long.hours;
+  // マイナスや極小の値ですぐ「完成」にならないよう、0.5時間より短くはしない
+  const hours = Math.max(0.5, Number($("#long-hours").value) || r.long.hours);
   const now = Date.now();
   longBrews.push({ key: now, recipeId: r.id, name: r.name, beans: s.beans, water: s.water, startAt: now, endAt: now + hours * 3600000 });
   save("mk_long", longBrews);
@@ -639,7 +640,7 @@ function readEdit() {
   e.grind = $("#e-grind").value.trim();
   e.note = $("#e-note").value.trim();
   if ($("#e-hours")) {
-    e.long = { hours: Number($("#e-hours").value) || 1, steps: $("#e-longsteps").value.split("\n").map((s) => s.trim()).filter(Boolean) };
+    e.long = { hours: Math.max(0.5, Number($("#e-hours").value) || 1), steps: $("#e-longsteps").value.split("\n").map((s) => s.trim()).filter(Boolean) };
   }
   if ($("#e-rows")) {
     const steps = [...document.querySelectorAll(".e-row")].map((row) => ({
@@ -672,6 +673,13 @@ function saveEdit() {
   const e = edit;
   if (!e.name) { alert("名前を入れてください"); return; }
   if (LONG_CATS.includes(e.cat)) delete e.steps; else delete e.long;
+  // 注ぎ表の最後の合計mlとお湯の量が違うと、淹れるときの表示がずれるので確かめる
+  if (e.steps) {
+    const tos = e.steps.filter((s) => s.to != null).map((s) => s.to);
+    const lastTo = tos.length ? Math.max(...tos) : null;
+    if (lastTo !== null && lastTo !== e.water &&
+        !confirm(`お湯 ${e.water}ml と注ぎ表の最後 ${lastTo}ml が違います。このまま保存しますか？`)) return;
+  }
   e.custom = true;
   if (e.id) {
     customRecipes = customRecipes.map((r) => (r.id === e.id ? e : r));

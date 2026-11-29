@@ -211,6 +211,7 @@ body.brewing { background: var(--dark); padding-bottom: 0; }
 .field input, .field textarea, .field select {
   display: block; width: 100%; margin-top: 4px; padding: 10px 12px;
   border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text);
+  font-size: 16px; /* 16pxより小さいとiPhoneが入力のたびに画面を拡大するため */
 }
 .taste { display: flex; align-items: center; justify-content: space-between; }
 .stars button { border: none; background: none; font-size: 2rem; color: #d9cbb6; padding: 0 2px; }
