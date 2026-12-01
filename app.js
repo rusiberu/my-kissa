@@ -247,14 +247,16 @@ function renderScaled() {
     (n) => `<button class="chip ${Math.abs(s.cups - n) < 0.05 ? "active" : ""}" onclick="setCups(${n})">${n}杯分</button>`
   ).join("");
 
-  const ratio = (s.water / s.beans).toFixed(1);
+  // 氷出しは氷が溶けて抽出に使われるので、氷も比率に入れる
+  const isIceDrip = r.cat === "icedrip";
+  const ratio = ((s.water + (isIceDrip ? s.ice || 0 : 0)) / s.beans).toFixed(1);
   $("#scaled-area").innerHTML = `
     <div class="amount-grid">
       <div class="amount"><div class="a-label">お湯${r.long ? "・水" : ""}</div><div class="a-val">${s.water}<small>ml</small></div></div>
       ${s.ice ? `<div class="amount"><div class="a-label">氷</div><div class="a-val">${s.ice}<small>g</small></div></div>` : ""}
       <div class="amount"><div class="a-label">温度</div><div class="a-val sm">${esc(r.temp || "—")}</div></div>
       <div class="amount"><div class="a-label">挽き目</div><div class="a-val sm">${esc(r.grind || "—")}</div></div>
-      <div class="amount"><div class="a-label">比率</div><div class="a-val sm">1 : ${ratio}</div></div>
+      <div class="amount"><div class="a-label">比率${isIceDrip ? "（氷込み）" : ""}</div><div class="a-val sm">1 : ${ratio}</div></div>
     </div>
     ${s.extras.length ? `<div class="extras">${s.extras.map((e) => `<div>＋ ${esc(e.name)} <b>${e.amount ?? ""}${esc(e.unit)}</b></div>`).join("")}</div>` : ""}
     ${!r.long && s.water > 400 && cur.beans > r.beans ? `<p class="warn">量が多いので、落ちきるまでの時間が少し延びることがあります</p>` : ""}`;
@@ -573,6 +575,8 @@ function deleteRecord(id) {
 
 // ===== 自作レシピの追加・編集 =====
 let edit = null; // 編集中のレシピ（下書き）
+// 新しく作るとき・氷出しなどからホットに変えたときに入れる、はじめの注ぎ方
+const DEFAULT_STEPS = () => [{ t: 0, to: 30, label: "蒸らし" }, { t: 30, to: 225, label: "注ぐ" }, { t: 150, label: "落ちきったら完成", end: true }];
 
 function openEdit(id, isCopy) {
   if (id) {
@@ -581,7 +585,7 @@ function openEdit(id, isCopy) {
     edit = r;
   } else {
     edit = { id: null, name: "", cat: "hot", by: "自作", beans: 15, water: 225, ice: 0, temp: "90℃", grind: "中細挽き", cups: 1, note: "",
-      steps: [{ t: 0, to: 30, label: "蒸らし" }, { t: 30, to: 225, label: "注ぐ" }, { t: 150, label: "落ちきったら完成", end: true }] };
+      steps: DEFAULT_STEPS() };
   }
   renderEditForm();
   show("edit");
@@ -590,6 +594,9 @@ function openEdit(id, isCopy) {
 function renderEditForm() {
   const e = edit;
   const isLong = LONG_CATS.includes(e.cat);
+  // 氷出し・水出しは注ぎ方を持たないので、ホットに変えたら空にならないよう、はじめの注ぎ方を入れる
+  // （「無いとき」だけ。手順を全部消した人の操作には戻さない）
+  if (!isLong && !e.steps) e.steps = DEFAULT_STEPS();
   const endStep = (e.steps || []).find((s) => s.end);
   const rows = (e.steps || []).filter((s) => !s.end);
   $("#edit-form").innerHTML = `
