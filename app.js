@@ -62,8 +62,14 @@ function show(name) {
   if (name === "list") renderList();
   if (name === "records") renderRecords();
 }
-document.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => show(b.dataset.tab)));
+// ホットの記録は、記録画面を離れると残らないので確かめる（氷出し・水出しは抽出中リストに残る）
+function okToLeaveRecord() {
+  if ($("#view-record").classList.contains("hidden")) return true;
+  return !(draft && !draft.longKey) || confirm("記録せずに戻りますか？\nこの1杯は残りません");
+}
+document.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => { if (okToLeaveRecord()) show(b.dataset.tab); }));
 document.querySelectorAll("[data-back]").forEach((b) => (b.onclick = () => show(b.dataset.back)));
+$("#view-record .back").onclick = () => { if (okToLeaveRecord()) show("list"); };
 
 // ===== 分量の換算 =====
 // 豆の量が変わった割合(factor)を、お湯・氷・各投・追加材料に全部かける
@@ -359,16 +365,24 @@ function renderBrewPrep() {
     ${memo ? `<div class="memo-box dark"><div class="memo-title">📝 前回のメモ</div>${esc(memo.nextMemo)}</div>` : ""}
     ${r.long
       ? `<ol class="long-steps light">${r.long.steps.map((t) => `<li>${esc(t)}</li>`).join("")}</ol>
-         <label class="hours">待つ時間 <input id="long-hours" type="number" min="0.5" step="0.5" value="${r.long.hours}"> 時間</label>
-         <button class="btn-start" onclick="startLong()">準備できた！抽出スタート<small>完成予定 ${fmtClock(end)}</small></button>`
+         <label class="hours">待つ時間 <input id="long-hours" type="number" min="0.5" step="0.5" value="${r.long.hours}" oninput="updLongEnd()"> 時間</label>
+         <button class="btn-start" onclick="startLong()">準備できた！抽出スタート<small id="long-end">完成予定 ${fmtClock(end)}</small></button>`
       : `<button class="btn-start" onclick="startBrew()">スタート</button>
          <p class="hint">スケールを0にしてから押してね</p>`}`;
 }
 
+// マイナスや極小の値ですぐ「完成」にならないよう、0.5時間より短くはしない
+function longHours() {
+  return Math.max(0.5, Number($("#long-hours").value) || brew.r.long.hours);
+}
+// 待つ時間を変えたら、ボタン下の完成予定もその場で直す
+function updLongEnd() {
+  $("#long-end").textContent = "完成予定 " + fmtClock(Date.now() + longHours() * 3600000);
+}
+
 function startLong() {
   const { r, s } = brew;
-  // マイナスや極小の値ですぐ「完成」にならないよう、0.5時間より短くはしない
-  const hours = Math.max(0.5, Number($("#long-hours").value) || r.long.hours);
+  const hours = longHours();
   const now = Date.now();
   longBrews.push({ key: now, recipeId: r.id, name: r.name, beans: s.beans, water: s.water, startAt: now, endAt: now + hours * 3600000 });
   save("mk_long", longBrews);
