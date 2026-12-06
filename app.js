@@ -1,6 +1,14 @@
 // ===== 保存まわり（データはこのスマホの中＝localStorageに保存） =====
+// 壊れていて読めないときは、上書きで消えないように中身を「〜_broken」に取っておいてから空で始める
+let brokenKeys = [];
 function load(key, def) {
-  try { return JSON.parse(localStorage.getItem(key)) ?? def; } catch { return def; }
+  const raw = localStorage.getItem(key);
+  try { return JSON.parse(raw) ?? def; }
+  catch {
+    try { localStorage.setItem(key + "_broken", raw); } catch {}
+    brokenKeys.push(key);
+    return def;
+  }
 }
 // 容量いっぱい・プライベートモードだと保存に失敗する。黙って消えないよう、知らせて false を返す
 function save(key, val) {
@@ -670,9 +678,10 @@ function readEdit() {
       label: row.querySelector(".e-label").value.trim(),
     }));
     steps.sort((a, b) => a.t - b.t);
-    // 完成の時間が最後の注ぎより早いと途中で完成になるので、最後の注ぎより前にはしない
+    // 完成の時間が最後の注ぎと同じか早いと、最後の注ぎが飛ばされるので、そのときは最後の注ぎの30秒後にする
     const lastT = steps.length ? steps[steps.length - 1].t : 0;
-    steps.push({ t: Math.max(parseTime($("#e-end").value), lastT), label: "完成", end: true });
+    const endT = parseTime($("#e-end").value);
+    steps.push({ t: steps.length && endT <= lastT ? lastT + 30 : Math.max(endT, lastT), label: "完成", end: true });
     e.steps = steps;
   }
 }
@@ -697,6 +706,9 @@ function saveEdit() {
   // 注ぎ表の最後の合計mlとお湯の量が違うと、淹れるときの表示がずれるので確かめる
   if (e.steps) {
     const tos = e.steps.filter((s) => s.to != null).map((s) => s.to);
+    // 合計mlが前の行より小さいと「+-30」と出るので確かめる
+    if (tos.some((to, i) => i > 0 && to < tos[i - 1]) &&
+        !confirm("合計mlが前の行より小さい行があります。このまま保存しますか？")) return;
     const lastTo = tos.length ? Math.max(...tos) : null;
     if (lastTo !== null && lastTo !== e.water &&
         !confirm(`お湯 ${e.water}ml と注ぎ表の最後 ${lastTo}ml が違います。このまま保存しますか？`)) return;
@@ -714,4 +726,5 @@ function saveEdit() {
 
 // ===== スタート =====
 show("list");
+if (brokenKeys.length) alert("保存データの一部が読み込めませんでした。中身は控え（_broken）に残してあります。");
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
