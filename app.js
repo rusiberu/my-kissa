@@ -18,6 +18,9 @@ function save(key, val) {
 
 let customRecipes = load("mk_custom", []); // 自作レシピ
 let records = load("mk_records", []);      // 淹れた記録
+// 記録は日時の新しい順に並べておく（氷出しは「完成した時刻」で記録するので、保存した順と日時の順がずれることがある）
+const byDate = (list) => list.sort((a, b) => b.date - a.date);
+byDate(records);
 let favs = load("mk_favs", []);            // お気に入りのレシピID
 let longBrews = load("mk_long", []);       // 進行中の氷出し・水出し
 
@@ -47,10 +50,18 @@ function fmtTime(sec) {
   sec = Math.max(0, Math.floor(sec));
   return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0");
 }
+// 時間の書き方をそろえる：全角→半角、「2分30秒」「2.30」→「2:30」、「2分」→「2:00」、「30秒」→「30」
+function normTime(str) {
+  let s = String(str).replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replace(/[：.．分]/g, ":").replace(/秒/g, "").replace(/\s/g, "");
+  if (s.endsWith(":")) s += "00";
+  return s;
+}
+// 読める形（「45」か「1:30」）かどうか
+const isTime = (str) => /^\d+(:\d{1,2})?$/.test(normTime(str));
 function parseTime(str) {
-  // "1:30" → 90秒、"45" → 45秒。全角の「１：３０」も半角にそろえてから読む
-  const half = String(str).replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/：/g, ":");
-  const parts = half.trim().split(":");
+  // "1:30" → 90秒、"45" → 45秒
+  const parts = normTime(str).split(":");
   if (parts.length === 2) return (Number(parts[0]) * 60 + Number(parts[1])) || 0;
   return Number(parts[0]) || 0;
 }
@@ -70,14 +81,17 @@ function show(name) {
   if (name === "list") renderList();
   if (name === "records") renderRecords();
 }
-// ホットの記録は、記録画面を離れると残らないので確かめる（氷出し・水出しは抽出中リストに残る）
-function okToLeaveRecord() {
+// 離れると消えてしまう画面では確かめる
+// ・ホットの記録（氷出し・水出しは抽出中リストに残る） ・レシピの編集中
+function okToLeave() {
+  if (!$("#view-edit").classList.contains("hidden")) return confirm("保存せずに戻りますか？\n入力した内容は残りません");
   if ($("#view-record").classList.contains("hidden")) return true;
   return !(draft && !draft.longKey) || confirm("記録せずに戻りますか？\nこの1杯は残りません");
 }
-document.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => { if (okToLeaveRecord()) show(b.dataset.tab); }));
+document.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => { if (okToLeave()) show(b.dataset.tab); }));
 document.querySelectorAll("[data-back]").forEach((b) => (b.onclick = () => show(b.dataset.back)));
-$("#view-record .back").onclick = () => { if (okToLeaveRecord()) show("list"); };
+$("#view-record .back").onclick = () => { if (okToLeave()) show("list"); };
+$("#view-edit .back").onclick = () => { if (okToLeave()) show("list"); };
 
 // ===== 分量の換算 =====
 // 豆の量が変わった割合(factor)を、お湯・氷・各投・追加材料に全部かける
@@ -330,7 +344,12 @@ function beepTick() { sound(520, 0.08); }
 // Wake Lock：画面が自動で消えないようにするブラウザの機能
 let wakeLock = null;
 async function keepAwake() {
-  try { if ("wakeLock" in navigator) wakeLock = await navigator.wakeLock.request("screen"); } catch (e) {}
+  try {
+    if (!("wakeLock" in navigator)) return;
+    const lock = await navigator.wakeLock.request("screen");
+    // 許可を待つあいだに「やめる」を押していたら、すぐ手放す（画面が消えないままにならないように）
+    if (brew) wakeLock = lock; else lock.release();
+  } catch (e) {}
 }
 function releaseAwake() { if (wakeLock) { wakeLock.release(); wakeLock = null; } }
 document.addEventListener("visibilitychange", () => {
@@ -555,8 +574,9 @@ function setDraft(key, n) {
 function saveRecord() {
   readDraftInputs();
   const { longKey, ...rec } = draft;
-  records.unshift({ ...rec, id: Date.now(), date: rec.date ?? Date.now() });
-  if (!save("mk_records", records)) { records.shift(); return; } // 失敗したら入れた記録を戻し、画面はこのまま（二重に入らない）
+  const before = records;
+  records = byDate([{ ...rec, id: Date.now(), date: rec.date ?? Date.now() }, ...records]);
+  if (!save("mk_records", records)) { records = before; return; } // 失敗したら元に戻し、画面はこのまま（二重に入らない）
   if (longKey) { // 氷出し・水出しは、記録できたら抽出中リストから外す
     longBrews = longBrews.filter((x) => x.key !== longKey);
     save("mk_long", longBrews);
@@ -625,7 +645,7 @@ function renderEditForm() {
     <h2 class="page-title">${e.id ? "レシピを編集" : "レシピを追加"}</h2>
     <label class="field">名前<input id="e-name" value="${esc(e.name)}"></label>
     <label class="field">種類
-      <select id="e-cat" onchange="readEdit(); renderEditForm()">
+      <select id="e-cat" onchange="changeCat(this)">
         ${CATS.filter((c) => CAT_ICON[c.id]).map((c) => `<option value="${c.id}" ${c.id === e.cat ? "selected" : ""}>${c.label}</option>`).join("")}
       </select>
     </label>
@@ -686,6 +706,7 @@ function readEdit() {
   }
 }
 function addRow() {
+  if (!timesOk()) return;
   readEdit();
   const rows = edit.steps.filter((s) => !s.end);
   const last = rows[rows.length - 1];
@@ -694,11 +715,27 @@ function addRow() {
 }
 function removeRow(i) {
   // 先に画面の行を消してから読み込む（読み込むと時間順に並び替わり、番号がずれるため）
-  document.querySelectorAll(".e-row")[i].remove();
+  // 消す行の時間が読めなくても消せるよう、見るのは消したあと（止めたら行を元の場所に戻す）
+  const row = document.querySelectorAll(".e-row")[i];
+  const next = row.nextSibling, parent = row.parentNode;
+  row.remove();
+  if (!timesOk()) { parent.insertBefore(row, next); return; }
+  readEdit();
+  renderEditForm();
+}
+// 「1:30:00」や空欄のように読めない時間は、黙って変な時間にせず止める（保存・行の追加/削除・種類の切替の前に見る）
+function timesOk() {
+  if ([...document.querySelectorAll(".e-t"), $("#e-end")].every((el) => !el || isTime(el.value))) return true;
+  alert("読めない時間があります。1:30 の形で入れてください（「2分30秒」も使えます）");
+  return false;
+}
+function changeCat(sel) {
+  if (!timesOk()) { sel.value = edit.cat; return; }
   readEdit();
   renderEditForm();
 }
 function saveEdit() {
+  if (!timesOk()) return;
   readEdit();
   const e = edit;
   if (!e.name) { alert("名前を入れてください"); return; }
