@@ -725,6 +725,12 @@ function removeRow(i) {
 }
 // 「1:30:00」や空欄のように読めない時間は、黙って変な時間にせず止める（保存・行の追加/削除・種類の切替の前に見る）
 function timesOk() {
+  // 「1.5」は 1:05（65秒）と読まれてしまうので、点のあとが1桁のときは止めて聞く（12/10 夜勤報告の採用）
+  const oneDigit = [...document.querySelectorAll(".e-t"), $("#e-end")].find((el) => el && /^\s*[\d０-９]+\s*[.．]\s*[\d０-９]\s*$/.test(el.value));
+  if (oneDigit) {
+    alert(`「${oneDigit.value.trim()}」は読み方があいまいです。1分30秒なら 1:30 の形で入れてください`);
+    return false;
+  }
   if ([...document.querySelectorAll(".e-t"), $("#e-end")].every((el) => !el || isTime(el.value))) return true;
   alert("読めない時間があります。1:30 の形で入れてください（「2分30秒」も使えます）");
   return false;
@@ -742,7 +748,10 @@ function saveEdit() {
   if (LONG_CATS.includes(e.cat)) delete e.steps; else delete e.long;
   // 注ぎ表の最後の合計mlとお湯の量が違うと、淹れるときの表示がずれるので確かめる
   if (e.steps) {
-    const tos = e.steps.filter((s) => s.to != null).map((s) => s.to);
+    // お湯0mlだと淹れるモードの進み具合が計算できない／内容が空だと大きな見出しが空白になる（12/10 夜勤報告の採用）
+    if (e.water <= 0) { alert("お湯の量を入れてください"); return; }
+    e.steps.forEach((s) => { if (!s.end && !s.label) s.label = "注ぐ"; });
+    const tos =e.steps.filter((s) => s.to != null).map((s) => s.to);
     // 合計mlが前の行より小さいと「+-30」と出るので確かめる
     if (tos.some((to, i) => i > 0 && to < tos[i - 1]) &&
         !confirm("合計mlが前の行より小さい行があります。このまま保存しますか？")) return;

@@ -1,5 +1,5 @@
 // オフラインでも開けるようにするための仕組み（Service Worker）
-const CACHE_NAME = "my-kissa-v9";
+const CACHE_NAME = "my-kissa-v10";
 const CACHE_FILES = [
   "./",
   "./index.html",
